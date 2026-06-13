@@ -98,13 +98,13 @@ def format_date(value):
     else:
         return value.strftime("%Y-%m-%d %H:%M %z")
 
+def email_value(component):
+    return getattr(component, 'EMAIL_param', component.value.removeprefix('mailto:'))
+
 def display(ical):
     summary = ical.vevent.contents['summary'][0].value
     if 'organizer' in ical.vevent.contents:
-        if hasattr(ical.vevent.organizer,'EMAIL_param'):
-            sender = ical.vevent.organizer.EMAIL_param
-        else:
-            sender = ical.vevent.organizer.value.split(':')[1] #workaround for MS
+        sender = email_value(ical.vevent.organizer)
     else:
         sender = "NO SENDER"
     if 'description' in ical.vevent.contents:
@@ -126,10 +126,11 @@ def display(ical):
         if hasattr(attendee,'EMAIL_param') and hasattr(attendee,'CN_param'):
             sys.stdout.write(attendee.CN_param + " <" + attendee.EMAIL_param + ">, ")
         else:
-            try:
-                sys.stdout.write(attendee.CN_param + " <" + attendee.value.split(':')[1] + ">, ") #workaround for MS
-            except:
-                sys.stdout.write(attendee.value.split(':')[1] + " <" + attendee.value.split(':')[1] + ">, ") #workaround for 'mailto:' in email
+            attendee_value = email_value(attendee)
+            if hasattr(attendee, 'CN_param'):
+                sys.stdout.write(attendee.CN_param + " <" + attendee_value + ">, ") #workaround for MS
+            else:
+                sys.stdout.write(attendee_value + " <" + attendee_value + ">, ") #workaround for 'mailto:' in email
     sys.stdout.write("\n")
     if hasattr(ical.vevent, 'dtstart'):
         print("Start:\t%s" % (format_date(ical.vevent.dtstart.value),))
@@ -150,12 +151,11 @@ def sendmail():
 
 def organizer(ical):
     if 'organizer' in ical.vevent.contents:
-        if hasattr(ical.vevent.organizer,'EMAIL_param'):
-            return ical.vevent.organizer.EMAIL_param
-        else:
-            return ical.vevent.organizer.value.split(':')[1] #workaround for MS
-    else:
-        raise("no organizer in event")
+        organizer_value = email_value(ical.vevent.organizer)
+        if '@' not in organizer_value:
+            raise ValueError("organizer does not include an email address: %r" % organizer_value)
+        return organizer_value
+    raise ValueError("no organizer in event")
 
 if __name__=="__main__":
     email_address = None
@@ -194,14 +194,9 @@ if __name__=="__main__":
     ans.vevent.attendee_list.pop()
     flag = 1
     for attendee in attendees:
-        if hasattr(attendee,'EMAIL_param'):
-            if attendee.EMAIL_param == email_address:
-                ans.vevent.attendee_list.append(attendee)
-                flag = 0
-        else:
-            if attendee.value.split(':')[1] == email_address:
-                ans.vevent.attendee_list.append(attendee)
-                flag = 0
+        if email_value(attendee) == email_address:
+            ans.vevent.attendee_list.append(attendee)
+            flag = 0
     if flag:
         sys.stderr.write("Seems like you have not been invited to this event!\n")
         sys.exit(1)
@@ -209,7 +204,11 @@ if __name__=="__main__":
     summary = ans.vevent.contents['summary'][0].value
     accept_decline = accept_decline.capitalize()
     subject = "'%s: %s'" % (accept_decline, summary)
-    to = organizer(ans)
+    try:
+        to = organizer(ans)
+    except ValueError as exc:
+        sys.stderr.write(str(exc) + "\n")
+        sys.exit(1)
 
     message = EmailMessage()
     message['From'] = email_address
