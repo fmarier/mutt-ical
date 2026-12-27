@@ -99,7 +99,10 @@ def format_date(value):
         return value.strftime("%Y-%m-%d %H:%M %z")
 
 def email_value(component):
-    return getattr(component, 'EMAIL_param', component.value.removeprefix('mailto:'))
+    value = getattr(component, 'EMAIL_param', component.value)
+    if isinstance(value, str) and value.lower().startswith('mailto:'):
+        return value[len('mailto:'):]
+    return value
 
 def display(ical):
     summary = ical.vevent.contents['summary'][0].value
